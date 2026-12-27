@@ -1,11 +1,16 @@
 import pandas as pd
 from django.db import transaction
 from apps.catalogs.models.morbilidad_status import MorbilidadStatus
+from apps.core.models.base_history_model import AuditAction, AuditSource
+from apps.core.services.audit_service import AuditService
 from apps.morbilidad.models.detail_morbilidad import DetailMorbilidad
+from apps.morbilidad.models.detail_morbilidad_history import DetailMorbilidadHistory
 from apps.morbilidad.models.morbilidad import Morbilidad
+from apps.morbilidad.models.morbilidad_history import MorbilidadHistory
 from apps.morbilidad.services.cedula_parser import CedulaParser
 from apps.morbilidad.services.time_resolver import TimeCatalogResolver
 from apps.patients.models.patient import Patient
+from apps.patients.models.patient_history import PatientHistory
 
 
 class ExcelMorbilidadService:
@@ -19,10 +24,7 @@ class ExcelMorbilidadService:
 
         missing_cols = [col for col in cls.EXPECTED_COLUMNS if col not in df.columns]
         if missing_cols:
-            raise ValueError(
-                f"Formato inválido. Faltan columnas requeridas: {', '.join(missing_cols)}. "
-                f"Se requieren: {', '.join(cls.EXPECTED_COLUMNS)}"
-            )
+            raise ValueError(f"Faltan las siguientes columnas: {', '.join(missing_cols)}.")
 
         df = df.dropna(how='all')
         if df.empty:
@@ -79,7 +81,18 @@ class ExcelMorbilidadService:
                 'is_active': True,
             },
         )
-        if not created:
+        if created:
+            AuditService.record(
+                history_model=PatientHistory,
+                fk_field='patient',
+                instance=patient_obj,
+                action=AuditAction.CREATE,
+                source=AuditSource.TELEGRAM,
+                new_data=AuditService.extract_snapshot(patient_obj, PatientHistory.TRACKED_FIELDS),
+                reason='Registro inicial vía Excel de Telegram',
+            )
+        else:
+            prev_snapshot = AuditService.extract_snapshot(patient_obj, PatientHistory.TRACKED_FIELDS)
             fields_to_update = []
             if not patient_obj.is_active:
                 patient_obj.is_active = True
@@ -90,10 +103,20 @@ class ExcelMorbilidadService:
             if fields_to_update:
                 fields_to_update.append('updated_at')
                 patient_obj.save(update_fields=fields_to_update)
+                AuditService.record(
+                    history_model=PatientHistory,
+                    fk_field='patient',
+                    instance=patient_obj,
+                    action=AuditAction.UPDATE,
+                    source=AuditSource.TELEGRAM,
+                    previous_data=prev_snapshot,
+                    new_data=AuditService.extract_snapshot(patient_obj, PatientHistory.TRACKED_FIELDS),
+                    reason='Actualización automática de datos faltantes vía Excel de Telegram',
+                )
 
         year_obj, month_obj, week_obj = TimeCatalogResolver.resolve_for_date(fecha_atencion)
 
-        morbilidad_obj, _ = Morbilidad.objects.get_or_create(
+        morbilidad_obj, morb_created = Morbilidad.objects.get_or_create(
             week=week_obj,
             defaults={
                 'month': month_obj,
@@ -101,10 +124,29 @@ class ExcelMorbilidadService:
                 'status': default_status,
             },
         )
+        if morb_created:
+            AuditService.record(
+                history_model=MorbilidadHistory,
+                fk_field='morbilidad',
+                instance=morbilidad_obj,
+                action=AuditAction.CREATE,
+                source=AuditSource.TELEGRAM,
+                new_data=AuditService.extract_snapshot(morbilidad_obj, MorbilidadHistory.TRACKED_FIELDS),
+                reason='Apertura automática de morbilidad semanal vía Excel de Telegram',
+            )
 
-        DetailMorbilidad.objects.create(
+        detail_obj = DetailMorbilidad.objects.create(
             morbilidad=morbilidad_obj,
             patient=patient_obj,
             diagnostico=diagnostico,
             fecha=fecha_atencion,
+        )
+        AuditService.record(
+            history_model=DetailMorbilidadHistory,
+            fk_field='detail_morbilidad',
+            instance=detail_obj,
+            action=AuditAction.CREATE,
+            source=AuditSource.TELEGRAM,
+            new_data=AuditService.extract_snapshot(detail_obj, DetailMorbilidadHistory.TRACKED_FIELDS),
+            reason='Registro diario vía Excel de Telegram',
         )
