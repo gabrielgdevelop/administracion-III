@@ -1,7 +1,4 @@
-from .detail_morbilidad import DetailMorbilidad
-from .morbilidad import Morbilidad
+from apps.morbilidad.models.morbilidad import Morbilidad
+from apps.morbilidad.models.detail_morbilidad import DetailMorbilidad
 
-__all__ = [
-    'DetailMorbilidad', 
-    'Morbilidad',
-]
+__all__ = ['Morbilidad', 'DetailMorbilidad']
