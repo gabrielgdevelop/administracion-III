@@ -10,3 +10,7 @@
 __pycache__/
 *.pyc
 migrations/
+
+# LOCAL DOCS & TEST FILES
+README_FRONTEND.md
+test_samples/

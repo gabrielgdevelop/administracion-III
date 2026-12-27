@@ -47,9 +47,11 @@ INSTALLED_APPS = [
 ]
 
 LOCAL_APPS = [
-    'apps.telegram_bot',
+    'apps.core',
     'apps.catalogs',
+    'apps.patients',
     'apps.morbilidad',
+    'apps.telegram_bot',
 ]
 
 INSTALLED_APPS += LOCAL_APPS
